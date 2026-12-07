@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: ai-gateway
+  threads:
+    virtual:
+      enabled: true
+  main:
+    keep-alive: true
+  data:
+    redis:
+      host: "${REDIS_HOST:127.0.0.1}"
+      port: "${REDIS_PORT:6379}"
+      connect-timeout: 1s
+      timeout: 1s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

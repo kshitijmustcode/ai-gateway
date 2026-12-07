@@ -18,3 +18,8 @@ management:
     web:
       exposure:
         include: health,prometheus
+
+gateway:
+  groq:
+    base-url: "${GROQ_BASE_URL:https://api.groq.com/openai/v1}"
+    api-key: "${GROQ_API_KEY:}"

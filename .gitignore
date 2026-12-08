@@ -1,4 +1,5 @@
 /target/
+/models/
 /.idea/
 *.iml
 .DS_Store

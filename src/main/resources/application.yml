@@ -20,6 +20,9 @@ management:
         include: health,prometheus
 
 gateway:
+  semantic-cache:
+    enabled: "${SEMANTIC_CACHE_ENABLED:false}"
+    model-dir: "${SEMANTIC_CACHE_MODEL_DIR:models/all-MiniLM-L6-v2}"
   groq:
     base-url: "${GROQ_BASE_URL:https://api.groq.com/openai/v1}"
     api-key: "${GROQ_API_KEY:}"

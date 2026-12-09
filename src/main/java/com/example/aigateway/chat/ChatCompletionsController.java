@@ -1,8 +1,11 @@
 package com.example.aigateway.chat;
 
+import com.example.aigateway.auth.TenantContext;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,7 +22,9 @@ final class ChatCompletionsController {
 
     @PostMapping(path = "/v1/chat/completions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter stream(@RequestBody ChatCompletionRequest request) {
+    SseEmitter stream(@RequestBody ChatCompletionRequest request,
+                      @RequestAttribute(TenantContext.REQUEST_ATTRIBUTE) TenantContext tenant,
+                      HttpServletResponse response) {
         if (!Boolean.TRUE.equals(request.stream())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This endpoint requires stream=true");
         }
@@ -34,6 +39,6 @@ final class ChatCompletionsController {
         if (temperature != null && (!Double.isFinite(temperature) || temperature < 0 || temperature > 2)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "temperature must be between 0 and 2");
         }
-        return service.stream(request);
+        return service.stream(request, tenant, response);
     }
 }

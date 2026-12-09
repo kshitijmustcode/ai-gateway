@@ -10,7 +10,7 @@ import ai.onnxruntime.TensorInfo;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 
 @Service
-@ConditionalOnProperty(name = "gateway.semantic-cache.enabled", havingValue = "true")
+@ConditionalOnExpression("${gateway.semantic-cache.enabled:false} || ${gateway.routing.enabled:false}")
 public class OnnxEmbeddingService {
 
     public static final int DIMENSIONS = 384;

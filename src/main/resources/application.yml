@@ -20,9 +20,38 @@ management:
         include: health,prometheus
 
 gateway:
+  auth:
+    pro-key: "${GATEWAY_API_KEY:}"
+    pro-rpm: "${GATEWAY_PRO_RPM:10000}"
+    pro-tpm: "${GATEWAY_PRO_TPM:2000000}"
+    free-key: "${BURST_API_KEY:}"
+    free-rpm: "${GATEWAY_FREE_RPM:10}"
+    free-tpm: "${GATEWAY_FREE_TPM:2000}"
+  routing:
+    enabled: "${SEMANTIC_ROUTING_ENABLED:${SEMANTIC_CACHE_ENABLED:false}}"
   semantic-cache:
     enabled: "${SEMANTIC_CACHE_ENABLED:false}"
     model-dir: "${SEMANTIC_CACHE_MODEL_DIR:models/all-MiniLM-L6-v2}"
   groq:
     base-url: "${GROQ_BASE_URL:https://api.groq.com/openai/v1}"
     api-key: "${GROQ_API_KEY:}"
+    model: "${GROQ_MODEL:openai/gpt-oss-120b}"
+  gemini:
+    base-url: "${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}"
+    api-key: "${GEMINI_API_KEY:}"
+    model: "${GEMINI_MODEL:gemini-3.1-pro-preview}"
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+    instances:
+      groq:
+        base-config: default
+      gemini:
+        base-config: default

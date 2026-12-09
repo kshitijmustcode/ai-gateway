@@ -9,5 +9,15 @@ import java.util.List;
 public record ChatCompletionRequest(
         String model, List<Message> messages, Boolean stream, Double temperature) {
 
+    ChatCompletionRequest withModel(String providerModel) {
+        return new ChatCompletionRequest(providerModel, messages, stream, temperature);
+    }
+
+    String lastUserPrompt() {
+        var last = messages.getLast();
+        return "user".equals(last.role()) && last.content() != null && last.content().isTextual()
+                ? last.content().textValue() : null;
+    }
+
     public record Message(String role, JsonNode content) {}
 }

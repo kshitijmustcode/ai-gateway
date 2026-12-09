@@ -1,6 +1,7 @@
 package com.example.aigateway.chat;
 
 import com.example.aigateway.auth.TenantContext;
+import com.example.aigateway.metrics.GatewayMetricsService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,6 +25,7 @@ final class ChatCompletionsController {
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     SseEmitter stream(@RequestBody ChatCompletionRequest request,
                       @RequestAttribute(TenantContext.REQUEST_ATTRIBUTE) TenantContext tenant,
+                      @RequestAttribute(GatewayMetricsService.TIMING_ATTRIBUTE) GatewayMetricsService.StreamTiming timing,
                       HttpServletResponse response) {
         if (!Boolean.TRUE.equals(request.stream())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This endpoint requires stream=true");
@@ -39,6 +41,6 @@ final class ChatCompletionsController {
         if (temperature != null && (!Double.isFinite(temperature) || temperature < 0 || temperature > 2)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "temperature must be between 0 and 2");
         }
-        return service.stream(request, tenant, response);
+        return service.stream(request, tenant, timing, response);
     }
 }

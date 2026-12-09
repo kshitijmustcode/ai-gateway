@@ -1,5 +1,6 @@
 package com.example.aigateway.chat;
 
+import com.example.aigateway.metrics.GatewayMetricsService;
 import com.example.aigateway.semantic.SemanticCacheService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -60,6 +62,7 @@ import static org.mockito.Mockito.when;
         "gateway.routing.enabled=false"
 })
 @Testcontainers(disabledWithoutDocker = true)
+@AutoConfigureObservability
 class ChatPipelineTest {
 
     @Container
@@ -85,6 +88,9 @@ class ChatPipelineTest {
 
     @Autowired
     GroqProvider groq;
+
+    @Autowired
+    GatewayMetricsService metrics;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry properties) {
@@ -134,6 +140,12 @@ class ChatPipelineTest {
         assertThat(CALLS).isEmpty();
 
         assertThat(send("test-pro", "independent", 0.8, "").statusCode()).isEqualTo(200);
+        assertThat(scrapeMetrics())
+                .contains("gateway_ttft_seconds_bucket", "gateway_ttft_seconds_count{source=\"cache\"} 1")
+                .containsPattern("gateway_ttft_seconds_count\\{source=\"upstream\"} [1-9]")
+                .containsPattern("gateway_cache_requests_total\\{result=\"hit\"} [1-9]")
+                .containsPattern("gateway_cache_requests_total\\{result=\"bypass\"} [1-9]")
+                .contains("gateway_rate_limit_rejections_total{tenant=\"free\"} 1");
     }
 
     @Test
@@ -164,6 +176,7 @@ class ChatPipelineTest {
         assertThat(hit.headers().firstValue("X-Cache")).contains("HIT");
         assertThat(hit.body()).contains("Hello world", "data:[DONE]");
         assertThat(CALLS).hasSize(1);
+        assertThat(scrapeMetrics()).containsPattern("gateway_cache_requests_total\\{result=\"miss\"} [1-9]");
 
         var changed = send("test-pro", "cache prompt", 0.3, "Different instructions");
         assertThat(changed.headers().firstValue("X-Cache")).contains("MISS");
@@ -187,6 +200,10 @@ class ChatPipelineTest {
         breakers.circuitBreaker("gemini").transitionToOpenState();
         assertThat(send("test-pro", "complex open circuit", 0.7, "").statusCode()).isEqualTo(200);
         assertThat(providersFor("complex open circuit")).containsExactly("groq");
+        assertThat(scrapeMetrics())
+                .containsPattern("gateway_provider_requests_total\\{provider=\"gemini\",route=\"complex\",status=\"success\"} [1-9]")
+                .containsPattern("gateway_provider_requests_total\\{provider=\"gemini\",route=\"complex\",status=\"error\"} [1-9]")
+                .containsPattern("gateway_provider_requests_total\\{provider=\"groq\",route=\"complex\",status=\"fallback\"} [1-9]");
     }
 
     @Test
@@ -212,7 +229,7 @@ class ChatPipelineTest {
     @Test
     void aMissingGeminiKeyFallsBackToGroq() {
         var gemini = new GeminiProvider(RestClient.builder(), upstreamUrl("gemini"), "", "unused");
-        var chain = new ProviderChain(groq, gemini, CircuitBreakerRegistry.ofDefaults());
+        var chain = new ProviderChain(groq, gemini, CircuitBreakerRegistry.ofDefaults(), metrics);
         var request = new ChatCompletionRequest("gateway-auto", List.of(
                 new ChatCompletionRequest.Message("user", JSON.valueToTree("complex without key"))), true, 0.7);
         var chunks = new ArrayList<String>();
@@ -220,6 +237,13 @@ class ChatPipelineTest {
         assertThat(chunks.getLast()).isEqualTo("[DONE]");
         assertThat(providersFor("complex without key")).containsExactly("groq");
         assertThat(CALLS.peek().model()).isEqualTo("openai/gpt-oss-120b");
+    }
+
+    private String scrapeMetrics() throws Exception {
+        var uri = URI.create("http://127.0.0.1:" + port + "/actuator/prometheus");
+        var response = HTTP.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response.body();
     }
 
     private HttpResponse<String> send(String key, String prompt, double temperature, String history) throws Exception {

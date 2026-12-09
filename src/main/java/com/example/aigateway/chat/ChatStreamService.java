@@ -1,6 +1,9 @@
 package com.example.aigateway.chat;
 
 import com.example.aigateway.auth.TenantContext;
+import com.example.aigateway.metrics.GatewayMetricsService;
+import com.example.aigateway.metrics.GatewayMetricsService.CacheResult;
+import com.example.aigateway.metrics.GatewayMetricsService.Source;
 import com.example.aigateway.ratelimit.RateLimiterService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -37,32 +40,41 @@ final class ChatStreamService {
     private final ChatCache cache;
     private final SemanticRouter router;
     private final ProviderChain providers;
+    private final GatewayMetricsService metrics;
     private final ObjectMapper json;
     private final AsyncTaskExecutor executor;
 
     ChatStreamService(RateLimiterService rateLimiter, ChatCache cache, SemanticRouter router,
-                      ProviderChain providers, ObjectMapper json,
+                      ProviderChain providers, GatewayMetricsService metrics, ObjectMapper json,
                       @Qualifier("applicationTaskExecutor") AsyncTaskExecutor executor) {
         this.rateLimiter = rateLimiter;
         this.cache = cache;
         this.router = router;
         this.providers = providers;
+        this.metrics = metrics;
         this.json = json;
         this.executor = executor;
     }
 
-    SseEmitter stream(ChatCompletionRequest request, TenantContext tenant, HttpServletResponse response) {
+    SseEmitter stream(ChatCompletionRequest request, TenantContext tenant,
+                      GatewayMetricsService.StreamTiming timing, HttpServletResponse response) {
         checkQuota(request, tenant, response);
 
         var entry = cache.candidate(tenant, request);
         if (entry.isPresent()) {
             var answer = cache.find(entry.get());
             if (answer.isPresent()) {
+                metrics.cacheRequest(CacheResult.HIT);
+                timing.source(Source.CACHE);
                 response.setHeader("X-Cache", "HIT");
                 return open(output -> replay(answer.get(), output));
             }
+            metrics.cacheRequest(CacheResult.MISS);
             response.setHeader("X-Cache", "MISS");
+        } else {
+            metrics.cacheRequest(CacheResult.BYPASS);
         }
+        timing.source(Source.UPSTREAM);
 
         var route = router.classify(request);
         response.setHeader("X-Gateway-Route", route.name());
@@ -83,6 +95,7 @@ final class ChatStreamService {
         }
 
         if (decision instanceof RateLimiterService.Rejected rejected) {
+            metrics.rateLimitRejected(tenant.tenantId());
             boolean oversized = rejected.retryAfterMs() == RateLimiterService.NO_RETRY;
             long retrySeconds = oversized ? 60 : Math.max(1, Math.ceilDiv(rejected.retryAfterMs(), 1_000L));
             response.setHeader("X-Rate-Limit-Source", "gateway");

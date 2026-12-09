@@ -1,9 +1,11 @@
 package com.example.aigateway.auth;
 
+import com.example.aigateway.metrics.GatewayMetricsService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -23,10 +25,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private static final String BEARER = "Bearer ";
+    private final GatewayMetricsService metrics;
     private final Credential pro;
     private final Credential free;
 
-    ApiKeyAuthFilter(@Value("${gateway.auth.pro-key}") String proKey,
+    ApiKeyAuthFilter(GatewayMetricsService metrics,
+                     @Value("${gateway.auth.pro-key}") String proKey,
                      @Value("${gateway.auth.pro-rpm}") int proRpm,
                      @Value("${gateway.auth.pro-tpm}") int proTpm,
                      @Value("${gateway.auth.free-key}") String freeKey,
@@ -35,8 +39,11 @@ final class ApiKeyAuthFilter extends OncePerRequestFilter {
         if (!proKey.isBlank() && proKey.equals(freeKey)) {
             throw new IllegalArgumentException("Gateway Pro and Free API keys must be distinct");
         }
+        this.metrics = metrics;
         pro = credential(proKey, new TenantContext("pro", proRpm, proTpm));
         free = credential(freeKey, new TenantContext("free", freeRpm, freeTpm));
+        metrics.registerTenant(pro.tenant().tenantId());
+        metrics.registerTenant(free.tenant().tenantId());
     }
 
     @Override
@@ -48,6 +55,7 @@ final class ApiKeyAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
+        var timing = metrics.startStreamTiming();
         var headers = request.getHeaders(HttpHeaders.AUTHORIZATION);
         String authorization = headers.hasMoreElements() ? headers.nextElement() : "";
         TenantContext tenant = headers.hasMoreElements() ? null : authenticate(authorization);
@@ -59,7 +67,18 @@ final class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(TenantContext.REQUEST_ATTRIBUTE, tenant);
-        chain.doFilter(request, response);
+        request.setAttribute(GatewayMetricsService.TIMING_ATTRIBUTE, timing);
+        chain.doFilter(request, new HttpServletResponseWrapper(response) {
+            @Override
+            public void flushBuffer() throws IOException {
+                super.flushBuffer();
+                String contentType = getContentType();
+                if (getStatus() == SC_OK && contentType != null
+                        && contentType.startsWith(MediaType.TEXT_EVENT_STREAM_VALUE)) {
+                    timing.firstChunkFlushed();
+                }
+            }
+        });
     }
 
     private TenantContext authenticate(String authorization) {

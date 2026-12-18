@@ -63,6 +63,8 @@ A successful stream ends with `data:[DONE]`. Retry the request after the initial
 
 ## Metrics and load testing
 
+![Grafana dashboard showing P95 time to first SSE chunk, semantic cache hit ratio, rate-limit rejections, and provider routing and failover](docs/images/grafana-dashboard.png)
+
 1. Open [Prometheus targets](http://localhost:9090/targets) and check that `ai-gateway` is up.
 2. Open [Grafana](http://localhost:3000), go to **Dashboards → New → Import**, and upload [grafana/dashboards/ai-gateway.json](grafana/dashboards/ai-gateway.json). The Compose stack provisions the dashboard's Prometheus data source.
 3. With k6 and the [xk6-sse extension](https://github.com/phymbert/xk6-sse) available, export the same two gateway keys in the terminal and run:
